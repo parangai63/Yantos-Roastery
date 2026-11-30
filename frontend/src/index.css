@@ -165,9 +165,48 @@ h1, h2, h3 { @apply font-display; letter-spacing: -0.01em; text-wrap: balance; }
   .neg { color: var(--bad); }
 }
 
-/* Gerbang PIN (components/PinGate.tsx) */
+/* Gerbang PIN (components/PinGate.tsx) — tata letak terbelah ala parang-ops, warna yantos */
 @layer components {
-  .pin-box { width: 58px; height: 72px; text-align: center; font-size: 1.6rem; font-weight: 700; color: var(--ink); background: var(--surface-strong); border: 2px solid var(--line); border-radius: 12px; outline: none; transition: border-color .15s, box-shadow .15s; }
+  .pin-gate { position: fixed; inset: 0; z-index: 100; overflow: hidden; background: #2a170c; }
+
+  /* panel kiri: gradasi coklat roast + pola biji kopi */
+  .pin-art { position: absolute; inset: 0; background:
+      radial-gradient(48rem 36rem at 18% 12%, rgba(168, 101, 61, .55), transparent 62%),
+      radial-gradient(40rem 32rem at 45% 95%, rgba(214, 170, 120, .28), transparent 60%),
+      radial-gradient(30rem 26rem at -6% 80%, rgba(90, 138, 76, .22), transparent 60%),
+      linear-gradient(150deg, #4a2714 0%, #2e180c 55%, #1c0f07 100%); }
+  .pin-art-beans { position: absolute; inset: 0; opacity: .13;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Cg fill='none' stroke='%23f2dece' stroke-width='2'%3E%3Cellipse cx='18' cy='18' rx='8' ry='11' transform='rotate(28 18 18)'/%3E%3Cpath d='M14 9c5 4 3 13 8 18' stroke-linecap='round'/%3E%3Cellipse cx='54' cy='54' rx='8' ry='11' transform='rotate(-32 54 54)'/%3E%3Cpath d='M58 45c-5 4-3 13-8 18' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E");
+    -webkit-mask-image: linear-gradient(160deg, #000 10%, transparent 75%); mask-image: linear-gradient(160deg, #000 10%, transparent 75%); }
+  .pin-art-logo { position: absolute; top: clamp(24px, 4.5vh, 56px); left: clamp(24px, 3.4vw, 64px); display: flex; align-items: center; gap: 14px; color: #fffaf5; }
+  .pin-art-logo span { font-family: theme("fontFamily.display"); font-weight: 700; font-size: 1.15rem; letter-spacing: -0.01em; }
+  .pin-art-copy { position: absolute; left: clamp(24px, 3.4vw, 64px); bottom: clamp(32px, 6vh, 72px); max-width: min(36vw, 640px); color: #fffaf5; }
+  .pin-art-copy h2 { font-weight: 700; font-size: clamp(2.2rem, 4.4vw, 4.6rem); line-height: 1.05; letter-spacing: -0.02em; }
+  .pin-art-copy p { margin-top: 16px; font-size: clamp(1rem, 1.5vw, 1.4rem); line-height: 1.4; color: rgba(255, 245, 235, .8); }
+
+  /* kartu kanan: terang, kaca, membulat di kiri */
+  .pin-card { position: absolute; inset: 0 0 0 59%; display: flex; flex-direction: column;
+    background: linear-gradient(165deg, rgba(255, 252, 248, .97), rgba(246, 236, 226, .96));
+    -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+    border-radius: 36px 0 0 36px; box-shadow: 0 0 80px rgba(20, 10, 4, .45), 1px 0 0 rgba(255, 255, 255, .8) inset; }
+  .pin-card-inner { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 32px 28px; }
+  .pin-card-brand { display: none; align-items: center; gap: 12px; margin-bottom: 28px; }
+  .pin-title { font-size: clamp(1.9rem, 3.1vw, 3rem); font-weight: 700; line-height: 1.1; color: var(--ink); }
+  .pin-title span { font-style: italic; background: linear-gradient(90deg, var(--accent), var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; padding-right: .08em; }
+  .pin-sub { margin-top: 12px; color: var(--muted); font-size: clamp(.95rem, 1.15vw, 1.1rem); font-weight: 500; }
+  .pin-card-foot { display: flex; align-items: center; justify-content: center; gap: 10px; padding-bottom: 28px; }
+  .pin-card-foot span { width: 10px; height: 14px; border-radius: 50%; background: var(--roast-2); opacity: .55; transform: rotate(28deg); }
+  .pin-card-foot i { width: 36px; height: 1px; background: var(--line); }
+
+  @media (max-width: 767px) {
+    .pin-art, .pin-art-logo, .pin-art-copy { display: none; }
+    .pin-gate { background: var(--bg); }
+    .pin-card { inset: 0; border-radius: 0; box-shadow: none; }
+    .pin-card-brand { display: flex; }
+  }
+
+  .pin-box { width: 64px; height: 84px; text-align: center; font-size: 1.8rem; font-weight: 700; color: var(--ink); background: rgba(255, 255, 255, .85); border: 2px solid rgba(107, 58, 31, .35); border-radius: 14px; outline: none; transition: border-color .15s, box-shadow .15s; }
+  @media (max-width: 380px) { .pin-box { width: 54px; height: 70px; } }
   .pin-box:focus { border-color: var(--accent-2); box-shadow: 0 0 0 4px var(--accent-soft); }
   .pin-box:disabled { opacity: .6; }
   .pin-box-error { border-color: var(--bad); color: var(--bad); }

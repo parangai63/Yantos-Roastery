@@ -16,7 +16,12 @@ function greeting() {
 /**
  * Gerbang PIN untuk seluruh aplikasi (lihat App.tsx) — perilaku sama dengan PinGate parang-ops:
  * ketik 4 angka tanpa memilih nama, angka keempat langsung mengirim, server mencari akun
- * pemilik PIN itu. Tampilan mengikuti gaya kaca/coklat yantos-roastery.
+ * pemilik PIN itu.
+ *
+ * Tata letak meniru layar PIN parang-ops: panel artwork penuh di kiri (logo di pojok atas,
+ * judul besar di bawah) dan kartu terang membulat di kanan berisi sapaan + kotak PIN. Warna,
+ * fon dan efek kaca tetap memakai tema yantos-roastery (coklat roast, Bricolage/IBM Plex).
+ * Di HP panel kiri disembunyikan; kartu memenuhi layar.
  */
 export default function PinGate({ onUnlock }: { onUnlock: (session: AuthSession) => void }) {
   const [digits, setDigits] = useState<string[]>(Array(PIN_LENGTH).fill(""));
@@ -82,50 +87,78 @@ export default function PinGate({ onUnlock }: { onUnlock: (session: AuthSession)
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-4 py-10">
-      <section className="panel w-full max-w-[420px] text-center">
-        <div className="brand mb-6 flex items-center justify-center gap-3">
-          <Logo />
-          <div className="text-left">
-            <h1>Yantos Roastery</h1>
-            <p>Gudang, produksi &amp; keuangan</p>
+    <div className="pin-gate">
+      {/* KIRI — artwork coklat roast; kartu kanan menumpuk di atasnya. */}
+      <div className="pin-art" aria-hidden="true">
+        <div className="pin-art-beans" />
+      </div>
+
+      <div className="pin-art-logo">
+        <Logo light size={64} />
+        <span>Yantos Roastery</span>
+      </div>
+
+      <div className="pin-art-copy">
+        <h2>
+          Sangrai Rapi.
+          <br />
+          Stok Terkendali.
+        </h2>
+        <p>Green bean, roasting, penjualan dan kas — semua tercatat di satu tempat.</p>
+      </div>
+
+      {/* KANAN — kartu PIN, membulat di sisi kiri saja. */}
+      <section className="pin-card">
+        <div className="pin-card-inner">
+          <div className="pin-card-brand">
+            <Logo size={52} />
+            <div className="brand text-left">
+              <h1>Yantos Roastery</h1>
+              <p>Gudang, produksi &amp; keuangan</p>
+            </div>
+          </div>
+
+          <h2 className="pin-title">
+            {greeting()}, <span>Yantos</span>!
+          </h2>
+          <p className="pin-sub">Masukkan PIN 4 angka untuk membuka aplikasi.</p>
+
+          <div className={`mt-7 flex justify-center gap-3 sm:gap-4 ${shake ? "pin-shake" : ""}`}>
+            {digits.map((d, i) => (
+              <input
+                key={i}
+                ref={(el) => (inputRefs.current[i] = el)}
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={1}
+                value={d}
+                disabled={submitting}
+                onChange={(e) => handleDigitChange(i, e.target.value)}
+                onKeyDown={(e) => handleKeyDown(i, e)}
+                onPaste={handlePaste}
+                aria-label={`Angka PIN ke-${i + 1}`}
+                aria-invalid={!!error}
+                className={`pin-box ${error ? "pin-box-error" : ""}`}
+              />
+            ))}
+          </div>
+
+          {/* Tinggi tetap supaya teks status tidak menggeser kotak PIN. */}
+          <div className="mt-4 min-h-[52px] max-w-[380px] text-sm">
+            {error && <p role="alert" className="font-medium text-bad">{error}</p>}
+            {submitting && !error && <p className="text-muted">Memeriksa…</p>}
+            {!error && !submitting && noUsers && (
+              <p className="text-muted">
+                Belum ada akun. Buat admin pertama di terminal backend:{" "}
+                <code className="font-mono">npm run user -- create "Nama" 1234 admin</code>
+              </p>
+            )}
           </div>
         </div>
 
-        <h2 className="text-xl">{greeting()}!</h2>
-        <p className="mt-1 text-muted">Masukkan PIN 4 angka untuk membuka aplikasi.</p>
-
-        <div className={`mt-5 flex justify-center gap-3 ${shake ? "pin-shake" : ""}`}>
-          {digits.map((d, i) => (
-            <input
-              key={i}
-              ref={(el) => (inputRefs.current[i] = el)}
-              type="password"
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={1}
-              value={d}
-              disabled={submitting}
-              onChange={(e) => handleDigitChange(i, e.target.value)}
-              onKeyDown={(e) => handleKeyDown(i, e)}
-              onPaste={handlePaste}
-              aria-label={`Angka PIN ke-${i + 1}`}
-              aria-invalid={!!error}
-              className={`pin-box ${error ? "pin-box-error" : ""}`}
-            />
-          ))}
-        </div>
-
-        {/* Tinggi tetap supaya teks status tidak menggeser kotak PIN. */}
-        <div className="mt-4 min-h-[44px] text-sm">
-          {error && <p role="alert" className="font-medium text-bad">{error}</p>}
-          {submitting && !error && <p className="text-muted">Memeriksa…</p>}
-          {!error && !submitting && noUsers && (
-            <p className="text-muted">
-              Belum ada akun. Buat admin pertama di terminal backend:{" "}
-              <code className="font-mono">npm run user -- create "Nama" 1234 admin</code>
-            </p>
-          )}
+        <div className="pin-card-foot" aria-hidden="true">
+          <span /><i /><span /><i /><span />
         </div>
       </section>
     </div>

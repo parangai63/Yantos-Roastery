@@ -15,13 +15,17 @@ export const TABS: [string, string, boolean][] = [
   ["/akun", "Akun", false],
 ];
 
-export function Logo() {
+/** Logo Parang (sama dengan parang-ops). `light` = versi putih untuk latar gelap (layar PIN). */
+export function Logo({ size = 38, light = false }: { size?: number; light?: boolean }) {
   return (
-    <svg width="38" height="38" viewBox="0 0 38 38" aria-hidden="true" className="flex-none">
-      <rect width="38" height="38" rx="10" fill="var(--roast-soft)" />
-      <ellipse cx="19" cy="19" rx="9.5" ry="12.5" transform="rotate(28 19 19)" fill="var(--roast)" />
-      <path d="M14.2 9.6c5.5 4.2 4.1 14.4 9.6 18.8" stroke="var(--roast-soft)" strokeWidth="2" fill="none" strokeLinecap="round" />
-    </svg>
+    <img
+      src={light ? "/logo-putih.png" : "/logo-hitam.png"}
+      alt="Logo Parang"
+      width={size}
+      height={size}
+      className="flex-none select-none object-contain"
+      draggable={false}
+    />
   );
 }
 
