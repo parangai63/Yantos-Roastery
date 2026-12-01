@@ -4,7 +4,10 @@
 
 import { useEffect, useState } from "react";
 import { fetchActivity, fetchActivityUsers } from "../api/activity";
+import ExportButton from "../components/ExportButton";
 import { Loading, Panel, Pill, type Tone } from "../components/ui";
+import { useAuth } from "../context/AuthContext";
+import { dated, downloadCsv, type Cell } from "../utils/export";
 import type { ActivityItem, ActivityUser } from "../types/activity";
 import { nf } from "../utils/format";
 
@@ -23,7 +26,27 @@ const dayKey = (iso: string) => new Date(iso).toLocaleDateString("id-ID", { week
 const time = (iso: string) => new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
 const val = (v: unknown) => (v == null || v === "" ? "–" : typeof v === "number" ? nf(v, 3) : String(v));
 
+/** Unduh seluruh riwayat sesuai filter (semua halaman, bukan hanya yang sudah tampil). Khusus admin. */
+async function exportAll(userId: string, entity: string) {
+  const all: ActivityItem[] = [];
+  for (let before: string | undefined; ;) {
+    const p = await fetchActivity({ userId, entity, limit: 100, before });
+    all.push(...p.items);
+    if (!p.hasMore || !p.items.length) break;
+    before = p.items[p.items.length - 1].at;
+  }
+  const rows: Cell[][] = [["Tanggal", "Jam", "Akun", "Aksi", "Jenis data", "Ringkasan", "Perubahan"]];
+  for (const it of all) {
+    const d = new Date(it.at);
+    const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const changes = it.changes ? Object.entries(it.changes).map(([f, [a, b]]) => `${f}: ${val(a)} → ${val(b)}`).join("; ") : "";
+    rows.push([date, time(it.at), it.userName, (ACTION[it.action] || [it.action])[0], it.entity, it.summary, changes]);
+  }
+  downloadCsv(dated("riwayat-aktivitas"), rows);
+}
+
 export default function Riwayat() {
+  const isAdmin = useAuth().user?.role === "admin";
   const [userId, setUserId] = useState("");
   const [entity, setEntity] = useState("");
   const [users, setUsers] = useState<ActivityUser[]>([]);
@@ -79,6 +102,7 @@ export default function Riwayat() {
           <select className="input w-auto" aria-label="Filter jenis data" value={entity} onChange={(e) => setEntity(e.target.value)}>
             {ENTITY_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
+          {isAdmin && <ExportButton disabled={!items?.length} run={() => exportAll(userId, entity)} />}
         </div>
       }
     >

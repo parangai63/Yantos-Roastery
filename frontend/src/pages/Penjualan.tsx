@@ -5,6 +5,8 @@ import { useState, type FormEvent } from "react";
 import { createLedgerEntry, fetchLedgerEntries } from "../api/ledger";
 import { fetchBills, fetchMonthlyReport } from "../api/reports";
 import EntryFeed from "../components/EntryFeed";
+import ExportButton from "../components/ExportButton";
+import { dated, downloadCsv, saleRows } from "../utils/export";
 import { useToast } from "../components/Toast";
 import { Loading, MoneyInput, Panel, Segmented } from "../components/ui";
 import { useAppData } from "../context/AppData";
@@ -26,7 +28,15 @@ export default function Penjualan() {
       </Panel>
       <Panel
         title={filter === "unpaid" ? "Piutang" : "Penjualan " + mLabel(month)}
-        hint={<Segmented value={filter} onChange={setFilter} items={[["month", "Periode ini"], ["unpaid", "Belum lunas (semua)"]]} />}
+        hint={
+          <div className="chips">
+            <Segmented value={filter} onChange={setFilter} items={[["month", "Periode ini"], ["unpaid", "Belum lunas (semua)"]]} />
+            <ExportButton run={async () => {
+              if (filter === "month") downloadCsv(`penjualan-${month}.csv`, saleRows(await fetchLedgerEntries({ month, types: ["sale"] })));
+              else downloadCsv(dated("penjualan-belum-lunas"), saleRows((await fetchBills()).recv.slice().sort((a, b) => a.date.localeCompare(b.date))));
+            }} />
+          </div>
+        }
       >
         {filter === "month" ? <MonthList /> : <UnpaidList />}
       </Panel>

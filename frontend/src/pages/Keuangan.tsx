@@ -4,6 +4,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { createLedgerEntry, deleteLedgerEntry, fetchLedgerEntries } from "../api/ledger";
 import { fetchCashbook } from "../api/reports";
 import EntryFeed from "../components/EntryFeed";
+import ExportButton from "../components/ExportButton";
+import { downloadCsv, purchaseRows, type Cell } from "../utils/export";
 import { useToast } from "../components/Toast";
 import { DeleteButton, ItemSelect, Loading, MoneyInput, Panel, Segmented } from "../components/ui";
 import { useAppData } from "../context/AppData";
@@ -198,7 +200,19 @@ function Cashbook() {
     try { await deleteLedgerEntry(id); toast("Transaksi dihapus."); changed(); } catch (e) { toast((e as Error).message, true); }
   };
   return (
-    <Panel title={"Buku kas " + mLabel(month)} hint={r ? `Saldo awal ${rps(r.start)} · akhir ${rps(r.end)}` : ""}>
+    <Panel
+      title={"Buku kas " + mLabel(month)}
+      hint={r && (
+        <div className="chips">
+          <span className="hint">Saldo awal {rps(r.start)} · akhir {rps(r.end)}</span>
+          <ExportButton disabled={!r.lines.length} run={() => {
+            const rows: Cell[][] = [["Tanggal", "Keterangan", "Kategori", "Masuk (Rp)", "Keluar (Rp)", "Saldo (Rp)"]];
+            r.lines.forEach((c) => rows.push([c.date, c.desc, c.cat, c.dir === "in" ? Math.round(c.amt) : "", c.dir === "out" ? Math.round(c.amt) : "", Math.round(c.bal)]));
+            downloadCsv(`buku-kas-${month}.csv`, rows);
+          }} />
+        </div>
+      )}
+    >
       {!r ? <Loading error={error} /> : !r.lines.length ? <p className="empty">Belum ada transaksi kas di {mLabel(month)}.</p> : (
         <div className="tw">
           <table className="tbl">
@@ -226,12 +240,20 @@ function Cashbook() {
 }
 
 function Purchases({ sub }: { sub: "green" | "pack" }) {
-  const { month } = useAppData();
+  const { month, master } = useAppData();
   const type = sub === "green" ? "green_in" : "pack_in";
   const { data, error } = useLoad(() => fetchLedgerEntries({ month, types: [type] }), [month, type]);
   const total = (data || []).reduce((a, e) => a + (Number(e.total) || 0), 0);
   return (
-    <Panel title={(sub === "green" ? "Pembelian green bean " : "Pembelian kemasan ") + mLabel(month)} hint={data ? "Total " + rp(total) : ""}>
+    <Panel
+      title={(sub === "green" ? "Pembelian green bean " : "Pembelian kemasan ") + mLabel(month)}
+      hint={data && (
+        <div className="chips">
+          <span className="hint">Total {rp(total)}</span>
+          <ExportButton disabled={!data.length || !master} run={() => master && downloadCsv(`pembelian-${sub === "green" ? "green-bean" : "kemasan"}-${month}.csv`, purchaseRows(data, master, sub))} />
+        </div>
+      )}
+    >
       {data ? <EntryFeed entries={data} empty={`Belum ada pembelian di ${mLabel(month)}.`} /> : <Loading error={error} />}
     </Panel>
   );

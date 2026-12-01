@@ -5,6 +5,8 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { deleteMasterItem, saveConfig, saveMasterItem, setMasterItemActive } from "../api/master";
 import { useToast } from "../components/Toast";
+import ExportButton from "../components/ExportButton";
+import { dated, downloadCsv, type Cell } from "../utils/export";
 import { DeleteButton, ItemSelect, Loading, MoneyInput, Panel, Pill, Segmented } from "../components/ui";
 import { useAppData } from "../context/AppData";
 import type { Blend, Config, GreenBean, MasterData, Pack, Product, Supplier } from "../types";
@@ -22,8 +24,32 @@ type Item = GreenBean | Blend | Pack | Supplier | Product;
 const suppliersOf = (m: MasterData, kind: "greenIds" | "packIds", id: string) =>
   m.suppliers.filter((s) => s[kind].includes(id)).map((s) => s.name);
 
+const FILE: Record<Exclude<Sub, "set">, string> = { green: "master-green-bean", blend: "master-blend", pack: "master-kemasan", supplier: "master-supplier", product: "daftar-harga" };
+
+/** Semua item satu daftar master (termasuk yang diarsipkan, ditandai di kolom Status) sebagai baris CSV. */
+function masterRows(sub: Exclude<Sub, "set">, m: MasterData, productCost: (p: Product) => number, groups: string[]): Cell[][] {
+  const n = namer(m);
+  const status = (x: { active: boolean }) => (x.active === false ? "Diarsipkan" : "Aktif");
+  const byName = <T extends { name: string }>(l: T[]) => l.slice().sort((a, b) => (a.name || "").localeCompare(b.name || "", "id"));
+  const names = (ids: string[], f: (id: string) => string) => ids.map(f).sort((a, b) => a.localeCompare(b, "id")).join("; ");
+  const r0 = (v: number) => Math.round(v || 0);
+  if (sub === "green") return [["Nama", "Kategori", "Harga referensi/kg (Rp)", "Reorder green (kg)", "Reorder roasted (kg)", "Supplier", "Status"],
+    ...byName(m.greens).map((g) => [g.name, g.category, r0(g.price), g.minKg || "", g.minRoastedKg || "", suppliersOf(m, "greenIds", g.id).join("; "), status(g)])];
+  if (sub === "blend") return [["Nama", "COGS/kg (Rp)", "Reorder (kg)", "Resep", "Status"],
+    ...byName(m.blends).map((b) => [b.name, r0(b.cogs), b.minKg || "", (b.recipe || []).map((r) => `${n.g(r.greenId)} ${r.pct}%`).join(" + "), status(b)])];
+  if (sub === "pack") return [["Nama", "Satuan", "Harga/pcs (Rp)", "Reorder", "Supplier", "Status"],
+    ...byName(m.packs).map((p) => [p.name, p.unit || "pcs", r0(p.price), p.minQty || "", suppliersOf(m, "packIds", p.id).join("; "), status(p)])];
+  if (sub === "supplier") return [["Nama", "Telepon", "Alamat", "Catatan", "Green bean", "Kemasan", "Status"],
+    ...byName(m.suppliers).map((s) => [s.name, s.phone, s.address, s.note, names(s.greenIds, n.g), names(s.packIds, n.p), status(s)])];
+  return [["Grup", "Produk", "Jenis", "Beans", "Ukuran (g)", "Harga jual (Rp)", "HPP (Rp)", "Margin (Rp)", "Kemasan", "Status"],
+    ...m.products.slice().sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group) || a.name.localeCompare(b.name, "id") || a.grams - b.grams).map((p) => {
+      const cost = productCost(p);
+      return [p.group, p.name, p.kind === "blend" ? "Blend" : "Roasted", p.kind === "blend" ? n.b(p.beanId) : n.g(p.beanId), p.grams, r0(p.price), r0(cost), r0(p.price - cost), p.packId ? n.p(p.packId) : "", status(p)];
+    })];
+}
+
 export default function Master() {
-  const { master } = useAppData();
+  const { master, meta, productCost } = useAppData();
   const [sub, setSub] = useState<Sub>("green");
   const [editId, setEditId] = useState<string | null>(null);
   const [q, setQ] = useState("");
@@ -48,7 +74,10 @@ export default function Master() {
     <div className="grid gap-3.5">
       <div className="subbar">
         <SubTabs value={sub} onChange={changeSub} />
-        <input type="search" className="input max-w-[260px]" placeholder="Cari…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari" />
+        <div className="chips">
+          <input type="search" className="input max-w-[260px]" placeholder="Cari…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari" />
+          <ExportButton disabled={!list.length} run={() => downloadCsv(dated(FILE[sub]), masterRows(sub, master, productCost, meta?.groups || []))} />
+        </div>
       </div>
       <div className="work">
         <div ref={formRef}>

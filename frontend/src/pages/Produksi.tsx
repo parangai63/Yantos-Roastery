@@ -5,6 +5,8 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { createLedgerEntry, fetchLedgerEntries } from "../api/ledger";
 import { fetchProductionReport } from "../api/reports";
 import EntryFeed from "../components/EntryFeed";
+import ExportButton from "../components/ExportButton";
+import { downloadCsv, productionRows } from "../utils/export";
 import { useToast } from "../components/Toast";
 import { ItemSelect, Loading, Panel, Segmented } from "../components/ui";
 import { useAppData } from "../context/AppData";
@@ -287,10 +289,13 @@ function Stats() {
 }
 
 function Log() {
-  const { month } = useAppData();
+  const { month, master } = useAppData();
   const { data, error } = useLoad(() => fetchLedgerEntries({ month, types: ["roast", "blend", "usage", "adjust"] }), [month]);
   return (
-    <Panel title="Log produksi & stok keluar">
+    <Panel
+      title="Log produksi & stok keluar"
+      hint={<ExportButton disabled={!data?.length || !master} run={() => data && master && downloadCsv(`produksi-${month}.csv`, productionRows(data.slice().sort((a, b) => a.date.localeCompare(b.date)), master))} />}
+    >
       {data ? <EntryFeed entries={data} empty={`Belum ada catatan di ${mLabel(month)}.`} /> : <Loading error={error} />}
     </Panel>
   );
