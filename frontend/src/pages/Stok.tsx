@@ -5,13 +5,16 @@ import { useToast } from "../components/Toast";
 import { ItemSelect, Loading, Panel, Segmented, StockStatus } from "../components/ui";
 import { useAppData } from "../context/AppData";
 import { useLoad } from "../hooks/useLoad";
-import type { StockKind } from "../types";
+import type { StockKind, StockRow } from "../types";
 import ExportButton from "../components/ExportButton";
 import { dated, downloadCsv, type Cell } from "../utils/export";
 import { nf, num, pct, rp, rps, today } from "../utils/format";
 import { T_LABEL, T_UNIT } from "../utils/ledger";
 
 type Filter = "all" | "have" | "low";
+const KINDS: StockKind[] = ["green", "roasted", "blend", "pack"];
+// Nilai per baris = stok × biaya, sama dengan tabel stok lama.
+const valOf = (r: StockRow) => Math.max(0, r.qty * r.avg);
 
 export default function Stok() {
   const { master } = useAppData();
@@ -22,32 +25,39 @@ export default function Stok() {
   const unit = T_UNIT[kind];
 
   // Seperti app lama: hanya item aktif yang ditampilkan.
-  const rows = (data?.rows || [])
+  const pick = (list: StockRow[]) => list
     .filter((r) => r.active)
     .filter((r) => !q || r.name.toLowerCase().includes(q.toLowerCase()))
     .filter((r) => filter === "all" || (filter === "have" && r.qty > 1e-6) || (filter === "low" && r.min > 0 && r.qty < r.min));
-  // Nilai per baris = stok × biaya, sama dengan tabel stok lama.
-  const valOf = (r: (typeof rows)[number]) => Math.max(0, r.qty * r.avg);
+  const rows = pick(data?.rows || []);
   const total = rows.reduce((a, r) => a + valOf(r), 0);
 
-  const sub = (id: string, r: (typeof rows)[number]) => {
-    if (kind === "green") {
-      const g = master?.greens.find((x) => x.id === id);
-      const sup = (master?.suppliers || []).filter((s) => s.active && s.greenIds.includes(id)).map((s) => s.name).join(", ");
+  const sub = (k: StockKind, r: StockRow) => {
+    if (k === "green") {
+      const g = master?.greens.find((x) => x.id === r.id);
+      const sup = (master?.suppliers || []).filter((s) => s.active && s.greenIds.includes(r.id)).map((s) => s.name).join(", ");
       return g ? [g.category, sup].filter(Boolean).join(" · ") : "";
     }
-    if (kind === "roasted" && r.yield) return `susut rata² ${pct(1 - r.yield)} dari ${nf(r.roastIn || 0)} kg roasting`;
+    if (k === "roasted" && r.yield) return `susut rata² ${pct(1 - r.yield)} dari ${nf(r.roastIn || 0)} kg roasting`;
     return "";
   };
 
-  // Unduh tabel yang sedang tampil (jenis, pencarian & filter ikut) sebagai CSV. Angka mentah supaya bisa dihitung di Excel.
-  function exportCsv() {
-    const status = (r: (typeof rows)[number]) => (r.qty <= 1e-6 ? "Habis" : r.min && r.qty < r.min ? "Menipis" : "Aman");
-    const dp = kind === "pack" ? 0 : 3;
-    const out: Cell[][] = [["Jenis", T_LABEL[kind], "Keterangan", `Stok (${unit})`, `Reorder (${unit})`, "Status", kind === "pack" ? "Harga/pcs (Rp)" : "Biaya/kg (Rp)", "Nilai (Rp)"]];
-    rows.forEach((r) => out.push([T_LABEL[kind], r.name, sub(r.id, r), +r.qty.toFixed(dp), r.min || "", status(r), Math.round(r.avg), Math.round(valOf(r))]));
-    out.push(["", "Total nilai", "", "", "", "", "", Math.round(total)]);
-    downloadCsv(dated(`stok-${kind}`), out);
+  // Satu file berisi semua jenis stok (green, roasted, blend, kemasan). Pencarian & filter status ikut.
+  // Angka mentah supaya bisa dihitung di Excel; satuan per baris karena kemasan dalam pcs.
+  async function exportCsv() {
+    const reports = await Promise.all(KINDS.map((k) => fetchStockReport(k)));
+    const status = (r: StockRow) => (r.qty <= 1e-6 ? "Habis" : r.min && r.qty < r.min ? "Menipis" : "Aman");
+    const out: Cell[][] = [["Jenis", "Nama", "Keterangan", "Stok", "Reorder", "Satuan", "Status", "Biaya/satuan (Rp)", "Nilai (Rp)"]];
+    let grand = 0;
+    KINDS.forEach((k, i) => {
+      const list = pick(reports[i].rows).sort((a, b) => a.name.localeCompare(b.name, "id"));
+      list.forEach((r) => out.push([T_LABEL[k], r.name, sub(k, r), +r.qty.toFixed(k === "pack" ? 0 : 3), r.min || "", T_UNIT[k], status(r), Math.round(r.avg), Math.round(valOf(r))]));
+      const t = list.reduce((a, r) => a + valOf(r), 0);
+      grand += t;
+      if (list.length) out.push(["", `Subtotal ${T_LABEL[k]}`, "", "", "", "", "", "", Math.round(t)]);
+    });
+    out.push(["", "Total nilai stok", "", "", "", "", "", "", Math.round(grand)]);
+    downloadCsv(dated("stok"), out);
   }
 
   return (
@@ -57,7 +67,7 @@ export default function Stok() {
         <div className="chips">
           <input type="search" className="input max-w-[260px]" placeholder="Cari nama…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari" />
           <Segmented value={filter} onChange={setFilter} items={[["all", "Semua"], ["have", "Ada stok"], ["low", "Perlu restock"]]} />
-          <ExportButton run={exportCsv} disabled={!data || !rows.length} />
+          <ExportButton run={exportCsv} label="Unduh semua stok (CSV)" />
         </div>
       </div>
       <div className="work">
@@ -78,7 +88,7 @@ export default function Stok() {
                 </thead>
                 <tbody>
                   {rows.map((r) => {
-                    const s = sub(r.id, r);
+                    const s = sub(kind, r);
                     return (
                       <tr key={r.id}>
                         <td><b>{r.name}</b>{s && <span className="sub">{s}</span>}</td>
