@@ -22,7 +22,10 @@ export default function Keuangan() {
   const [sub, setSub] = useState<Sub>("kas");
   return (
     <div className="grid gap-3.5">
-      <div className="subbar"><Segmented value={sub} onChange={setSub} items={[["kas", "Kas masuk/keluar"], ["green", "Beli green bean"], ["pack", "Beli kemasan"]]} /></div>
+      <div className="subbar">
+        <Segmented value={sub} onChange={setSub} items={[["kas", "Kas masuk/keluar"], ["green", "Beli green bean"], ["pack", "Beli kemasan"]]} />
+        <KeuanganExport sub={sub} key={sub} />
+      </div>
       <div className="work">
         <Panel title={TITLE[sub]}><EntryForm sub={sub} key={sub} /></Panel>
         {sub === "kas" ? <Cashbook /> : <Purchases sub={sub} />}
@@ -196,7 +199,7 @@ function EntryForm({ sub }: { sub: Sub }) {
 }
 
 function Cashbook() {
-  const { month, meta, changed } = useAppData();
+  const { month, changed } = useAppData();
   const toast = useToast();
   const { data: r, error } = useLoad(() => fetchCashbook(month), [month]);
   const del = async (id: string) => {
@@ -205,13 +208,7 @@ function Cashbook() {
   return (
     <Panel
       title={"Buku kas " + mLabel(month)}
-      hint={r && (
-        <div className="chips">
-          <span className="hint">Saldo awal {rps(r.start)} · akhir {rps(r.end)}</span>
-          <ExportMenu disabled={!r.lines.length} note={`Periode ${mLabel(month)}`} groups={cashGroups(meta)}
-            onExport={(p) => downloadCsv(`buku-kas-${month}.csv`, cashRows(pickCash(r.lines, p, meta)))} />
-        </div>
-      )}
+      hint={r ? `Saldo awal ${rps(r.start)} · akhir ${rps(r.end)}` : ""}
     >
       {!r ? <Loading error={error} /> : !r.lines.length ? <p className="empty">Belum ada transaksi kas di {mLabel(month)}.</p> : (
         <div className="tw">
@@ -240,36 +237,46 @@ function Cashbook() {
 }
 
 function Purchases({ sub }: { sub: "green" | "pack" }) {
-  const { month, master } = useAppData();
+  const { month } = useAppData();
   const type = sub === "green" ? "green_in" : "pack_in";
   const { data, error } = useLoad(() => fetchLedgerEntries({ month, types: [type] }), [month, type]);
   const total = (data || []).reduce((a, e) => a + (Number(e.total) || 0), 0);
-  // Supplier yang muncul di pembelian bulan ini (nama dari master, atau nama saat dicatat); "" = tanpa supplier.
-  const supplierOpts: [string, string][] = [];
-  for (const e of data || []) {
-    const id = typeof e.supplierId === "string" ? e.supplierId : "";
-    if (!supplierOpts.some(([v]) => v === id)) supplierOpts.push([id, master?.suppliers.find((s) => s.id === id)?.name || (typeof e.supplier === "string" && e.supplier) || "Tanpa supplier"]);
-  }
-  supplierOpts.sort((a, b) => a[1].localeCompare(b[1], "id"));
   return (
     <Panel
       title={(sub === "green" ? "Pembelian green bean " : "Pembelian kemasan ") + mLabel(month)}
-      hint={data && (
-        <div className="chips">
-          <span className="hint">Total {rp(total)}</span>
-          <ExportMenu
-            disabled={!data.length || !master}
-            note={`Periode ${mLabel(month)}`}
-            groups={[{ key: "status", label: "Status bayar", options: PAY_STATUS }, { key: "supplier", label: "Supplier", options: supplierOpts }]}
-            onExport={(p) => master && downloadCsv(
-              `pembelian-${sub === "green" ? "green-bean" : "kemasan"}-${month}.csv`,
-              purchaseRows(data.filter((e) => keep(PAY_STATUS, p.status, payStatus(e)?.label) && keep(supplierOpts, p.supplier, e.supplierId || "")), master, sub),
-            )}
-          />
-        </div>
-      )}
+      hint={data ? "Total " + rp(total) : ""}
     >
       {data ? <EntryFeed entries={data} empty={`Belum ada pembelian di ${mLabel(month)}.`} /> : <Loading error={error} />}
     </Panel>
+  );
+}
+
+/** Export sesuai tab: buku kas (arah & kategori) atau pembelian (status bayar & supplier). Data periode terpilih. */
+function KeuanganExport({ sub }: { sub: Sub }) {
+  const { month, meta, master } = useAppData();
+  if (sub === "kas") {
+    return (
+      <ExportMenu label="Unduh buku kas (CSV)" disabled={!meta} note={`Periode ${mLabel(month)}`} groups={cashGroups(meta)}
+        onExport={async (p) => downloadCsv(`buku-kas-${month}.csv`, cashRows(pickCash((await fetchCashbook(month)).lines, p, meta)))} />
+    );
+  }
+  // Supplier yang tercatat memasok jenis barang ini; "" = pembelian tanpa supplier.
+  const supplierOpts: [string, string][] = [
+    ...(master?.suppliers || []).filter((s) => (sub === "green" ? s.greenIds : s.packIds).length).sort((a, b) => a.name.localeCompare(b.name, "id")).map((s) => [s.id, s.name] as [string, string]),
+    ["", "Tanpa supplier"],
+  ];
+  return (
+    <ExportMenu
+      label={sub === "green" ? "Unduh pembelian green bean (CSV)" : "Unduh pembelian kemasan (CSV)"}
+      disabled={!master}
+      note={`Periode ${mLabel(month)}`}
+      groups={[{ key: "status", label: "Status bayar", options: PAY_STATUS }, { key: "supplier", label: "Supplier", options: supplierOpts }]}
+      onExport={async (p) => {
+        if (!master) return;
+        const data = await fetchLedgerEntries({ month, types: [sub === "green" ? "green_in" : "pack_in"] });
+        const rows = data.filter((e) => keep(PAY_STATUS, p.status, payStatus(e)?.label) && keep(supplierOpts, p.supplier, typeof e.supplierId === "string" ? e.supplierId : ""));
+        downloadCsv(`pembelian-${sub === "green" ? "green-bean" : "kemasan"}-${month}.csv`, purchaseRows(rows, master, sub));
+      }}
+    />
   );
 }

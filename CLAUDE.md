@@ -153,7 +153,8 @@ frontend/src/
   sebelum unduh; `keep()` menyaring, nilai di luar daftar opsi = data lama selalu ikut). Angka ditulis mentah (tanpa Rp/titik ribuan).
   Data per periode diberi nama `<nama>-YYYY-MM.csv`, posisi saat ini `dated(nama)` → `<nama>-YYYY-MM-DD.csv`.
   Cetak/PDF di Laporan = `window.print()` + `@media print` di `index.css` (`.no-print`, `.print-only`).
-  Export riwayat aktivitas hanya untuk admin.
+  Export riwayat aktivitas hanya untuk admin. Tombol export ditaruh di `.subbar` (baris di bawah Periode), bukan di dalam panel.
+  Riwayat punya filter tanggal: `GET /api/activity?since=&until=` (ISO; klien mengubah tanggal lokal jadi rentang 00.00–00.00 hari berikutnya).
 
 ## Angka patokan (harus tetap sama setelah refactor)
 

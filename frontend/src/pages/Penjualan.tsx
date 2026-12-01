@@ -22,21 +22,19 @@ export default function Penjualan() {
   const { month } = useAppData();
   const [filter, setFilter] = useState<"month" | "unpaid">("month");
   return (
-    <div className="work">
-      <Panel title="Catat penjualan" hint="Stok roasted/blend & kemasan terpotong otomatis">
-        <SaleForm />
-      </Panel>
-      <Panel
-        title={filter === "unpaid" ? "Piutang" : "Penjualan " + mLabel(month)}
-        hint={
-          <div className="chips">
-            <Segmented value={filter} onChange={setFilter} items={[["month", "Periode ini"], ["unpaid", "Belum lunas (semua)"]]} />
-            <SaleExport unpaid={filter === "unpaid"} />
-          </div>
-        }
-      >
-        {filter === "month" ? <MonthList /> : <UnpaidList />}
-      </Panel>
+    <div className="grid gap-3.5">
+      <div className="subbar">
+        <Segmented value={filter} onChange={setFilter} items={[["month", "Periode ini"], ["unpaid", "Belum lunas (semua)"]]} />
+        <SaleExport unpaid={filter === "unpaid"} />
+      </div>
+      <div className="work">
+        <Panel title="Catat penjualan" hint="Stok roasted/blend & kemasan terpotong otomatis">
+          <SaleForm />
+        </Panel>
+        <Panel title={filter === "unpaid" ? "Piutang" : "Penjualan " + mLabel(month)}>
+          {filter === "month" ? <MonthList /> : <UnpaidList />}
+        </Panel>
+      </div>
     </div>
   );
 }
@@ -49,6 +47,7 @@ function SaleExport({ unpaid }: { unpaid: boolean }) {
   const methods = (meta?.methods || []).map((c) => [c, c] as [string, string]);
   return (
     <ExportMenu
+      label="Unduh penjualan (CSV)"
       disabled={!meta}
       note={unpaid ? "Semua penjualan yang belum lunas" : `Periode ${mLabel(month)}`}
       groups={[{ key: "status", label: "Status bayar", options: status }, { key: "channel", label: "Kanal", options: channels }, { key: "method", label: "Metode bayar", options: methods }]}
