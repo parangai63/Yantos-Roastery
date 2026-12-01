@@ -15,12 +15,12 @@ export const TABS: [string, string, boolean][] = [
   ["/akun", "Akun", false],
 ];
 
-/** Logo Parang (sama dengan parang-ops). `light` = versi putih untuk latar gelap (layar PIN). */
+/** Logo Yantos (maskot ayam). `light` = versi untuk latar gelap (layar PIN); stiker sudah berisi putih jadi tetap terbaca. */
 export function Logo({ size = 38, light = false }: { size?: number; light?: boolean }) {
   return (
     <img
       src={light ? "/logo-putih.png" : "/logo-hitam.png"}
-      alt="Logo Parang"
+      alt="Logo Yantos Roastery"
       width={size}
       height={size}
       className="flex-none select-none object-contain"
