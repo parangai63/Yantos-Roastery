@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createLedgerEntry } from "../api/ledger";
 import { fetchStockReport } from "../api/reports";
 import { useToast } from "../components/Toast";
@@ -42,14 +42,14 @@ export default function Stok() {
     return "";
   };
 
-  // Satu file berisi semua jenis stok (green, roasted, blend, kemasan). Pencarian & filter status ikut.
+  // Satu file berisi jenis stok yang dipilih (green, roasted, blend, kemasan). Pencarian & filter status ikut.
   // Angka mentah supaya bisa dihitung di Excel; satuan per baris karena kemasan dalam pcs.
-  async function exportCsv() {
-    const reports = await Promise.all(KINDS.map((k) => fetchStockReport(k)));
+  async function exportCsv(kinds: StockKind[]) {
+    const reports = await Promise.all(kinds.map((k) => fetchStockReport(k)));
     const status = (r: StockRow) => (r.qty <= 1e-6 ? "Habis" : r.min && r.qty < r.min ? "Menipis" : "Aman");
     const out: Cell[][] = [["Jenis", "Nama", "Keterangan", "Stok", "Reorder", "Satuan", "Status", "Biaya/satuan (Rp)", "Nilai (Rp)"]];
     let grand = 0;
-    KINDS.forEach((k, i) => {
+    kinds.forEach((k, i) => {
       const list = pick(reports[i].rows).sort((a, b) => a.name.localeCompare(b.name, "id"));
       list.forEach((r) => out.push([T_LABEL[k], r.name, sub(k, r), +r.qty.toFixed(k === "pack" ? 0 : 3), r.min || "", T_UNIT[k], status(r), Math.round(r.avg), Math.round(valOf(r))]));
       const t = list.reduce((a, r) => a + valOf(r), 0);
@@ -57,7 +57,7 @@ export default function Stok() {
       if (list.length) out.push(["", `Subtotal ${T_LABEL[k]}`, "", "", "", "", "", "", Math.round(t)]);
     });
     out.push(["", "Total nilai stok", "", "", "", "", "", "", Math.round(grand)]);
-    downloadCsv(dated("stok"), out);
+    downloadCsv(dated(kinds.length === KINDS.length ? "stok" : "stok-" + kinds.join("-")), out);
   }
 
   return (
@@ -67,7 +67,7 @@ export default function Stok() {
         <div className="chips">
           <input type="search" className="input max-w-[260px]" placeholder="Cari nama…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari" />
           <Segmented value={filter} onChange={setFilter} items={[["all", "Semua"], ["have", "Ada stok"], ["low", "Perlu restock"]]} />
-          <ExportButton run={exportCsv} label="Unduh semua stok (CSV)" />
+          <StockExport onExport={exportCsv} filterNote={[q && `nama "${q}"`, filter !== "all" && (filter === "have" ? "ada stok" : "perlu restock")].filter(Boolean).join(", ")} />
         </div>
       </div>
       <div className="work">
@@ -109,6 +109,45 @@ export default function Stok() {
           )}
         </Panel>
       </div>
+    </div>
+  );
+}
+
+// Tombol export stok: membuka pilihan jenis (centang) sebelum diunduh. Semua jenis tercentang di awal.
+function StockExport({ onExport, filterNote }: { onExport: (kinds: StockKind[]) => Promise<void>; filterNote: string }) {
+  const [open, setOpen] = useState(false);
+  const [picked, setPicked] = useState<StockKind[]>(KINDS);
+  const box = useRef<HTMLDivElement>(null);
+
+  // Tutup saat klik di luar panel atau tekan Esc.
+  useEffect(() => {
+    if (!open) return;
+    const click = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", click);
+    document.addEventListener("keydown", key);
+    return () => { document.removeEventListener("mousedown", click); document.removeEventListener("keydown", key); };
+  }, [open]);
+
+  const toggle = (k: StockKind) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : KINDS.filter((x) => x === k || p.includes(x))));
+  const all = picked.length === KINDS.length;
+
+  return (
+    <div className="relative" ref={box}>
+      <button type="button" className="btn btn-ghost btn-sm" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Unduh stok (CSV) ▾</button>
+      {open && (
+        <div className="panel absolute right-0 top-full z-30 mt-1.5 grid w-64 gap-2 !p-3.5" style={{ background: "var(--surface-strong)" }} role="dialog" aria-label="Pilih data stok">
+          <b className="text-sm">Pilih data yang diunduh</b>
+          <label className="check"><input type="checkbox" checked={all} onChange={() => setPicked(all ? [] : KINDS)} /> Semua</label>
+          <div className="grid gap-1.5 border-t pt-2" style={{ borderColor: "var(--glass-border)" }}>
+            {KINDS.map((k) => (
+              <label key={k} className="check"><input type="checkbox" checked={picked.includes(k)} onChange={() => toggle(k)} /> {T_LABEL[k]}</label>
+            ))}
+          </div>
+          {filterNote && <p className="hint">Filter ikut: {filterNote}</p>}
+          <ExportButton label={picked.length ? `Unduh ${picked.length} jenis` : "Pilih minimal satu"} disabled={!picked.length} run={async () => { await onExport(picked); setOpen(false); }} />
+        </div>
+      )}
     </div>
   );
 }
