@@ -5,8 +5,8 @@ import { useState, type FormEvent, type ReactNode } from "react";
 import { createLedgerEntry, fetchLedgerEntries } from "../api/ledger";
 import { fetchProductionReport } from "../api/reports";
 import EntryFeed from "../components/EntryFeed";
-import ExportButton from "../components/ExportButton";
-import { downloadCsv, productionRows } from "../utils/export";
+import ExportMenu, { type ExportPick } from "../components/ExportMenu";
+import { downloadCsv, pctNum, productionRows, roundNum, type Cell } from "../utils/export";
 import { useToast } from "../components/Toast";
 import { ItemSelect, Loading, Panel, Segmented } from "../components/ui";
 import { useAppData } from "../context/AppData";
@@ -17,11 +17,58 @@ import { namer } from "../utils/ledger";
 
 type Sub = "roast" | "blend" | "usage";
 
+const LOG_TYPES: [string, string][] = [["roast", "Roasting"], ["blend", "Racik blend"], ["usage", "Stok keluar"], ["adjust", "Stok opname"]];
+
 export default function Produksi() {
+  const { month, master, meta } = useAppData();
   const [sub, setSub] = useState<Sub>("roast");
+
+  // Ringkasan bulan + log catatan sesuai pilihan, dalam satu file.
+  async function exportCsv(p: ExportPick) {
+    if (!master) return;
+    // Kategori di luar daftar (data lama) selalu ikut; yang dikenal ikut pilihan.
+    const catOk = (c: string) => !meta?.useCats.includes(c) || p.cats.includes(c);
+    const out: Cell[][] = [];
+    if (p.parts.includes("stats")) {
+      const x = await fetchProductionReport(month);
+      out.push(
+        [`Ringkasan produksi ${mLabel(month)}`],
+        ["Green di-roast (kg)", roundNum(x.roastIn, 3)],
+        ["Hasil roasted (kg)", roundNum(x.roastOut, 3)],
+        ["Susut roasting (%)", x.roastIn ? pctNum(1 - x.roastOut / x.roastIn) : ""],
+        ["Blend diracik (kg)", roundNum(x.blendKg, 3)],
+        ["Terjual lewat nota (kg)", roundNum(x.kgSold, 3)],
+      );
+      const usage = x.usage.filter((u) => catOk(u.cat));
+      if (usage.length) out.push([], ["Stok keluar per kategori", "Berat (kg)", "Nilai (Rp)"], ...usage.map((u) => [u.cat, roundNum(u.kg, 3), roundNum(u.val)]));
+      out.push([]);
+    }
+    if (p.parts.includes("log")) {
+      const entries = (await fetchLedgerEntries({ month, types: p.types }))
+        .filter((e) => e.type !== "usage" || catOk(String(e.category)))
+        .sort((a, b) => a.date.localeCompare(b.date));
+      if (out.length) out.push([`Log catatan ${mLabel(month)}`]);
+      out.push(...productionRows(entries, master));
+    }
+    downloadCsv(`produksi-${month}.csv`, out);
+  }
+
   return (
     <div className="grid gap-3.5">
-      <div className="subbar"><Segmented value={sub} onChange={setSub} items={[["roast", "Roasting"], ["blend", "Racik blend"], ["usage", "Stok keluar"]]} /></div>
+      <div className="subbar">
+        <Segmented value={sub} onChange={setSub} items={[["roast", "Roasting"], ["blend", "Racik blend"], ["usage", "Stok keluar"]]} />
+        <ExportMenu
+          label="Unduh produksi (CSV)"
+          disabled={!master || !meta}
+          note={`Periode ${mLabel(month)}`}
+          groups={[
+            { key: "parts", label: "Bagian", options: [["stats", "Ringkasan bulan"], ["log", "Log catatan"]] },
+            { key: "types", label: "Jenis catatan", options: LOG_TYPES },
+            { key: "cats", label: "Kategori stok keluar", options: (meta?.useCats || []).map((c) => [c, c]) },
+          ]}
+          onExport={exportCsv}
+        />
+      </div>
       <div className="work">
         {sub === "roast" && <RoastForm />}
         {sub === "blend" && <BlendForm />}
@@ -289,13 +336,10 @@ function Stats() {
 }
 
 function Log() {
-  const { month, master } = useAppData();
+  const { month } = useAppData();
   const { data, error } = useLoad(() => fetchLedgerEntries({ month, types: ["roast", "blend", "usage", "adjust"] }), [month]);
   return (
-    <Panel
-      title="Log produksi & stok keluar"
-      hint={<ExportButton disabled={!data?.length || !master} run={() => data && master && downloadCsv(`produksi-${month}.csv`, productionRows(data.slice().sort((a, b) => a.date.localeCompare(b.date)), master))} />}
-    >
+    <Panel title="Log produksi & stok keluar">
       {data ? <EntryFeed entries={data} empty={`Belum ada catatan di ${mLabel(month)}.`} /> : <Loading error={error} />}
     </Panel>
   );

@@ -2,11 +2,12 @@ import { useState } from "react";
 import { fetchBills, fetchCashbook, fetchHppReport, fetchMonthlyReport, fetchYearlyReport } from "../api/reports";
 import EntryFeed from "../components/EntryFeed";
 import ExportButton from "../components/ExportButton";
+import ExportMenu, { type ExportGroup, type ExportPick } from "../components/ExportMenu";
 import { Line, Loading, Panel, Segmented } from "../components/ui";
 import { useAppData } from "../context/AppData";
 import { useLoad } from "../hooks/useLoad";
 import type { LedgerEntry, Supplier } from "../types";
-import { billRows, dated, downloadCsv, pctNum, roundNum, type Cell } from "../utils/export";
+import { billRows, cashGroups, cashRows, dated, downloadCsv, keep, pctNum, pickCash, roundNum, type Cell } from "../utils/export";
 import { BULAN, dLabel, mLabel, nf, pct, rp, rps, short, today } from "../utils/format";
 
 type Sub = "bulanan" | "tahunan" | "hpp" | "tagihan";
@@ -18,38 +19,104 @@ export default function Laporan() {
   const [sub, setSub] = useState<Sub>("bulanan");
   const year = month.slice(0, 4);
 
-  // Data diambil ulang saat tombol ditekan supaya file selalu sesuai data terbaru.
-  const EXPORT: Record<Sub, [string, () => Promise<void>]> = {
-    bulanan: ["Unduh buku kas (CSV)", async () => {
-      const { lines } = await fetchCashbook(month);
-      const rows: Cell[][] = [["Tanggal", "Keterangan", "Kategori", "Masuk (Rp)", "Keluar (Rp)", "Saldo (Rp)"]];
-      lines.forEach((c) => rows.push([c.date, c.desc, c.cat, c.dir === "in" ? Math.round(c.amt) : "", c.dir === "out" ? Math.round(c.amt) : "", Math.round(c.bal)]));
-      downloadCsv(`buku-kas-${month}.csv`, rows);
-    }],
-    tahunan: ["Unduh CSV", async () => {
-      const r = await fetchYearlyReport(year);
-      const rows: Cell[][] = [["Bulan", "Pemasukan (Rp)", "Pengeluaran (Rp)", "Laba (Rp)", ...r.shareLabels.map((l) => `${l} (Rp)`), "Saving (Rp)", "Sisa (Rp)", "Kas awal (Rp)", "Kas akhir (Rp)"]];
-      r.rows.forEach((x, i) => rows.push([`${BULAN[i]} ${year}`, roundNum(x.cin), roundNum(x.cout), roundNum(x.laba), ...r.shareLabels.map((_, j) => roundNum(x.shares[j]?.amt)), roundNum(x.saving), roundNum(x.sisa), roundNum(x.awal), roundNum(x.akhir)]));
-      const tot = (f: (x: (typeof r.rows)[number]) => number) => roundNum(r.rows.reduce((a, x) => a + (f(x) || 0), 0));
-      rows.push([`Total ${year}`, tot((x) => x.cin), tot((x) => x.cout), tot((x) => x.laba), ...r.shareLabels.map((_, j) => tot((x) => x.shares[j]?.amt || 0)), tot((x) => x.saving), "", "", roundNum(r.rows[11]?.akhir)]);
-      downloadCsv(`rekap-tahunan-${year}.csv`, rows);
-    }],
-    hpp: ["Unduh CSV", async () => {
-      if (!master || !meta) return;
-      const r = await fetchHppReport(month);
-      const packName = (id: string) => master.packs.find((p) => p.id === id)?.name || "";
-      const rows: Cell[][] = [["Grup", "Produk", "Kemasan", "HPP (Rp)", "Harga jual (Rp)", "Margin (Rp)", "Margin (%)", `Terjual ${mLabel(month)}`, "Omzet (Rp)"]];
-      const order = (g: string) => (meta.groups.indexOf(g) + 1 || 999);
-      r.products.slice().sort((a, b) => order(a.group) - order(b.group) || a.name.localeCompare(b.name, "id") || a.grams - b.grams)
-        .forEach((p) => rows.push([p.group, p.name, packName(p.packId), roundNum(p.cost), roundNum(p.price), roundNum(p.margin), p.price ? pctNum(p.margin / p.price) : "", p.soldQty, roundNum(p.rev)]));
-      rows.push([], ["Ringkasan nota", mLabel(month)], ["Penjualan (Rp)", roundNum(r.sales)], ["Diskon (Rp)", roundNum(r.disc)], ["HPP (Rp)", roundNum(r.cogs)], ["Laba kotor (Rp)", roundNum(r.gross)]);
-      downloadCsv(`hpp-margin-${month}.csv`, rows);
-    }],
-    tagihan: ["Unduh CSV", async () => {
-      if (!master) return;
-      const r = await fetchBills();
-      downloadCsv(dated("piutang-hutang"), billRows(r.recv, r.pay, master));
-    }],
+  const groups = meta?.groups || [];
+  const MONTHS = BULAN.map((b, i) => [String(i), b] as [string, string]);
+
+  // Pilihan & isi file per sub-tab. Data diambil ulang saat diunduh supaya selalu sesuai data terbaru.
+  const EXPORT: Record<Sub, { label: string; groups: ExportGroup[]; run: (p: ExportPick) => Promise<void> }> = {
+    bulanan: {
+      label: "Unduh laporan bulanan (CSV)",
+      groups: [{ key: "parts", label: "Bagian", options: [["sum", "Arus kas & bagi hasil"], ["kas", "Buku kas"]] }, ...cashGroups(meta)],
+      run: async (p) => {
+        const out: Cell[][] = [];
+        if (p.parts.includes("sum")) {
+          const r = await fetchMonthlyReport(month);
+          const cats = (l: { cat: string; amt: number }[]) => l.filter((x) => keep(cashGroups(meta)[1].options, p.cat, x.cat)).map((x) => ["  " + x.cat, roundNum(x.amt)]);
+          out.push(
+            [`Arus kas ${mLabel(month)}`, "Rp"], ["Kas awal bulan", roundNum(r.start)],
+            ...(p.dir.includes("in") ? [["Pemasukan"], ...cats(r.ins), ["Total pemasukan", roundNum(r.cin)]] : []),
+            ...(p.dir.includes("out") ? [["Pengeluaran"], ...cats(r.outs), ["Total pengeluaran", roundNum(r.cout)]] : []),
+            ["Kas akhir bulan", roundNum(r.end)], [],
+            ["Laba & pembagian", "Rp"], ["Laba (profit)", roundNum(r.laba)],
+            ...r.distrib.shares.map((s) => [`${s.label} ${s.pct}%`, roundNum(s.amt)]),
+            ["Saving", roundNum(r.distrib.saving)], ["Sisa setelah distribusi", roundNum(r.distrib.sisa)],
+            ["Distribusi/dividen sudah ditransfer", roundNum(r.realized)], [],
+          );
+        }
+        if (p.parts.includes("kas")) {
+          const { lines } = await fetchCashbook(month);
+          if (out.length) out.push([`Buku kas ${mLabel(month)}`]);
+          out.push(...cashRows(pickCash(lines, p, meta)));
+        }
+        downloadCsv(p.parts.length === 1 && p.parts[0] === "kas" ? `buku-kas-${month}.csv` : `laporan-bulanan-${month}.csv`, out);
+      },
+    },
+    tahunan: {
+      label: "Unduh rekap tahunan (CSV)",
+      groups: [
+        { key: "cols", label: "Kolom", options: [["arus", "Pemasukan, pengeluaran & laba"], ["bagi", "Bagi hasil, saving & sisa"], ["kas", "Kas awal & akhir"]] },
+        { key: "months", label: "Bulan", options: MONTHS },
+      ],
+      run: async (p) => {
+        const r = await fetchYearlyReport(year);
+        const has = (c: string) => p.cols.includes(c);
+        const rows = r.rows.filter((_, i) => p.months.includes(String(i)));
+        const tot = (f: (x: (typeof rows)[number]) => number) => roundNum(rows.reduce((a, x) => a + (f(x) || 0), 0));
+        const out: Cell[][] = [[
+          "Bulan",
+          ...(has("arus") ? ["Pemasukan (Rp)", "Pengeluaran (Rp)", "Laba (Rp)"] : []),
+          ...(has("bagi") ? [...r.shareLabels.map((l) => `${l} (Rp)`), "Saving (Rp)", "Sisa (Rp)"] : []),
+          ...(has("kas") ? ["Kas awal (Rp)", "Kas akhir (Rp)"] : []),
+        ]];
+        rows.forEach((x) => out.push([
+          mLabel(x.month),
+          ...(has("arus") ? [roundNum(x.cin), roundNum(x.cout), roundNum(x.laba)] : []),
+          ...(has("bagi") ? [...r.shareLabels.map((_, j) => roundNum(x.shares[j]?.amt)), roundNum(x.saving), roundNum(x.sisa)] : []),
+          ...(has("kas") ? [roundNum(x.awal), roundNum(x.akhir)] : []),
+        ]));
+        out.push([
+          "Total",
+          ...(has("arus") ? [tot((x) => x.cin), tot((x) => x.cout), tot((x) => x.laba)] : []),
+          ...(has("bagi") ? [...r.shareLabels.map((_, j) => tot((x) => x.shares[j]?.amt || 0)), tot((x) => x.saving), ""] : []),
+          ...(has("kas") ? ["", roundNum(rows[rows.length - 1]?.akhir)] : []),
+        ]);
+        downloadCsv(`rekap-tahunan-${year}.csv`, out);
+      },
+    },
+    hpp: {
+      label: "Unduh HPP & margin (CSV)",
+      groups: [
+        { key: "parts", label: "Bagian", options: [["produk", "HPP & margin per produk"], ["nota", "Laba kotor nota"], ["usage", "Nilai stok keluar"]] },
+        { key: "groups", label: "Grup produk", options: groups.map((g) => [g, g]) },
+      ],
+      run: async (p) => {
+        if (!master) return;
+        const r = await fetchHppReport(month);
+        const out: Cell[][] = [];
+        if (p.parts.includes("produk")) {
+          const packName = (id: string) => master.packs.find((x) => x.id === id)?.name || "";
+          const order = (g: string) => groups.indexOf(g) + 1 || 999;
+          out.push(["Grup", "Produk", "Kemasan", "HPP (Rp)", "Harga jual (Rp)", "Margin (Rp)", "Margin (%)", `Terjual ${mLabel(month)}`, "Omzet (Rp)"]);
+          r.products.filter((x) => keep(groups.map((g) => [g, g]), p.groups, x.group))
+            .sort((a, b) => order(a.group) - order(b.group) || a.name.localeCompare(b.name, "id") || a.grams - b.grams)
+            .forEach((x) => out.push([x.group, x.name, packName(x.packId), roundNum(x.cost), roundNum(x.price), roundNum(x.margin), x.price ? pctNum(x.margin / x.price) : "", x.soldQty, roundNum(x.rev)]));
+          out.push([]);
+        }
+        if (p.parts.includes("nota")) out.push([`Laba kotor nota ${mLabel(month)}`, "Rp"], ["Penjualan", roundNum(r.sales)], ["Diskon", roundNum(r.disc)], ["HPP", roundNum(r.cogs)], ["Laba kotor", roundNum(r.gross)], []);
+        if (p.parts.includes("usage")) out.push([`Nilai stok keluar ${mLabel(month)}`, "Berat (kg)", "Nilai (Rp)"], ...r.usage.map((u) => [u.cat, roundNum(u.kg, 3), roundNum(u.val)]), ["Total", roundNum(r.usage.reduce((a, u) => a + u.kg, 0), 3), roundNum(r.usage.reduce((a, u) => a + u.val, 0))]);
+        downloadCsv(`hpp-margin-${month}.csv`, out);
+      },
+    },
+    tagihan: {
+      label: "Unduh piutang & hutang (CSV)",
+      groups: [{ key: "kinds", label: "Jenis", options: [["recv", "Piutang pelanggan"], ["pay", "Hutang ke supplier"]] }],
+      run: async (p) => {
+        if (!master) return;
+        const r = await fetchBills();
+        const only = p.kinds.length === 1 ? (p.kinds[0] === "recv" ? "piutang" : "hutang") : "piutang-hutang";
+        downloadCsv(dated(only), billRows(p.kinds.includes("recv") ? r.recv : [], p.kinds.includes("pay") ? r.pay : [], master));
+      },
+    },
   };
   const period = sub === "tahunan" ? year : sub === "tagihan" ? "per " + dLabel(today()) : mLabel(month);
 
@@ -58,7 +125,8 @@ export default function Laporan() {
       <div className="subbar">
         <Segmented value={sub} onChange={setSub} items={Object.entries(SUB_LABEL) as [Sub, string][]} />
         <div className="chips">
-          <ExportButton run={EXPORT[sub][1]} label={EXPORT[sub][0]} disabled={!master} />
+          <ExportMenu key={sub} label={EXPORT[sub].label} groups={EXPORT[sub].groups} onExport={EXPORT[sub].run} disabled={!master || !meta}
+            note={sub === "tahunan" ? `Tahun ${year}` : sub === "tagihan" ? "Semua yang belum lunas" : `Periode ${mLabel(month)}`} />
           <ExportButton run={() => window.print()} label="Cetak / PDF" />
         </div>
       </div>

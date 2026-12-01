@@ -1,6 +1,6 @@
 // Export CSV. Angka ditulis mentah (tanpa "Rp" dan titik ribuan) supaya bisa dihitung di Excel.
 
-import type { LedgerEntry, MasterData, StockKind } from "../types";
+import type { CashLine, LedgerEntry, MasterData, StockKind } from "../types";
 import { today } from "./format";
 import { describe, namer, payStatus, T_UNIT } from "./ledger";
 
@@ -22,6 +22,10 @@ export function downloadCsv(filename: string, rows: Cell[][]) {
   URL.revokeObjectURL(a.href);
 }
 
+/** Saring sesuai pilihan menu export: nilai yang dikenal ikut pilihan, nilai di luar daftar (data lama) selalu ikut. */
+export const keep = (options: [string, string][], picked: string[] | undefined, v: unknown) =>
+  !picked || !options.some(([o]) => o === String(v ?? "")) || picked.includes(String(v ?? ""));
+
 /** Nama file dengan tanggal hari ini, untuk data "posisi saat ini" (bukan per periode). */
 export const dated = (name: string) => `${name}-${today()}.csv`;
 
@@ -30,6 +34,24 @@ const ratio = (n: number) => (isFinite(n) ? round(n * 100, 1) : "");
 const sum = <T,>(list: T[], f: (x: T) => number) => list.reduce((a, x) => a + (f(x) || 0), 0);
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+
+/** Buku kas. Saldo per baris tetap saldo berjalan buku lengkap, walau sebagian baris disaring. */
+export function cashRows(lines: CashLine[]): Cell[][] {
+  const rows: Cell[][] = [["Tanggal", "Keterangan", "Kategori", "Masuk (Rp)", "Keluar (Rp)", "Saldo (Rp)"]];
+  lines.forEach((c) => rows.push([c.date, c.desc, c.cat, c.dir === "in" ? round(c.amt) : "", c.dir === "out" ? round(c.amt) : "", round(c.bal)]));
+  rows.push(["Total", "", "", round(sum(lines, (c) => (c.dir === "in" ? c.amt : 0))), round(sum(lines, (c) => (c.dir === "out" ? c.amt : 0))), ""]);
+  return rows;
+}
+
+/** Pilihan menu export buku kas: arah & kategori. */
+export const cashGroups = (meta: { catsIn: string[]; catsOut: string[] } | null | undefined) => [
+  { key: "dir", label: "Arah", options: [["in", "Masuk"], ["out", "Keluar"]] as [string, string][] },
+  { key: "cat", label: "Kategori", options: [...(meta?.catsIn || []), ...(meta?.catsOut || [])].map((c) => [c, c] as [string, string]) },
+];
+export const pickCash = (lines: CashLine[], p: Record<string, string[]>, meta: Parameters<typeof cashGroups>[0]) => {
+  const [dir, cat] = cashGroups(meta);
+  return lines.filter((c) => keep(dir.options, p.dir, c.dir) && keep(cat.options, p.cat, c.cat));
+};
 
 /** Nota penjualan, satu baris per nota. */
 export function saleRows(entries: LedgerEntry[]): Cell[][] {

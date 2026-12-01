@@ -4,10 +4,10 @@
 
 import { useEffect, useState } from "react";
 import { fetchActivity, fetchActivityUsers } from "../api/activity";
-import ExportButton from "../components/ExportButton";
+import ExportMenu from "../components/ExportMenu";
 import { Loading, Panel, Pill, type Tone } from "../components/ui";
 import { useAuth } from "../context/AuthContext";
-import { dated, downloadCsv, type Cell } from "../utils/export";
+import { dated, downloadCsv, keep, type Cell } from "../utils/export";
 import type { ActivityItem, ActivityUser } from "../types/activity";
 import { nf } from "../utils/format";
 
@@ -27,7 +27,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString("id-ID", { hour: 
 const val = (v: unknown) => (v == null || v === "" ? "–" : typeof v === "number" ? nf(v, 3) : String(v));
 
 /** Unduh seluruh riwayat sesuai filter (semua halaman, bukan hanya yang sudah tampil). Khusus admin. */
-async function exportAll(userId: string, entity: string) {
+async function exportAll(userId: string, entity: string, actions: string[]) {
   const all: ActivityItem[] = [];
   for (let before: string | undefined; ;) {
     const p = await fetchActivity({ userId, entity, limit: 100, before });
@@ -36,7 +36,8 @@ async function exportAll(userId: string, entity: string) {
     before = p.items[p.items.length - 1].at;
   }
   const rows: Cell[][] = [["Tanggal", "Jam", "Akun", "Aksi", "Jenis data", "Ringkasan", "Perubahan"]];
-  for (const it of all) {
+  const opts = Object.entries(ACTION).map(([k, [l]]) => [k, l] as [string, string]);
+  for (const it of all.filter((x) => keep(opts, actions, x.action))) {
     const d = new Date(it.at);
     const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     const changes = it.changes ? Object.entries(it.changes).map(([f, [a, b]]) => `${f}: ${val(a)} → ${val(b)}`).join("; ") : "";
@@ -102,7 +103,11 @@ export default function Riwayat() {
           <select className="input w-auto" aria-label="Filter jenis data" value={entity} onChange={(e) => setEntity(e.target.value)}>
             {ENTITY_FILTERS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
-          {isAdmin && <ExportButton disabled={!items?.length} run={() => exportAll(userId, entity)} />}
+          {isAdmin && (
+            <ExportMenu disabled={!items?.length} note="Filter akun & jenis data di atas ikut terbawa."
+              groups={[{ key: "actions", label: "Aksi", options: Object.entries(ACTION).map(([k, [l]]) => [k, l]) }]}
+              onExport={(p) => exportAll(userId, entity, p.actions)} />
+          )}
         </div>
       }
     >

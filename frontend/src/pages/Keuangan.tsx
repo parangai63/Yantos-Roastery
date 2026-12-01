@@ -4,8 +4,11 @@ import { useEffect, useState, type FormEvent } from "react";
 import { createLedgerEntry, deleteLedgerEntry, fetchLedgerEntries } from "../api/ledger";
 import { fetchCashbook } from "../api/reports";
 import EntryFeed from "../components/EntryFeed";
-import ExportButton from "../components/ExportButton";
-import { downloadCsv, purchaseRows, type Cell } from "../utils/export";
+import ExportMenu from "../components/ExportMenu";
+import { cashGroups, cashRows, downloadCsv, keep, pickCash, purchaseRows } from "../utils/export";
+import { payStatus } from "../utils/ledger";
+
+const PAY_STATUS: [string, string][] = [["Lunas", "Lunas"], ["Belum dibayar", "Belum dibayar"]];
 import { useToast } from "../components/Toast";
 import { DeleteButton, ItemSelect, Loading, MoneyInput, Panel, Segmented } from "../components/ui";
 import { useAppData } from "../context/AppData";
@@ -193,7 +196,7 @@ function EntryForm({ sub }: { sub: Sub }) {
 }
 
 function Cashbook() {
-  const { month, changed } = useAppData();
+  const { month, meta, changed } = useAppData();
   const toast = useToast();
   const { data: r, error } = useLoad(() => fetchCashbook(month), [month]);
   const del = async (id: string) => {
@@ -205,11 +208,8 @@ function Cashbook() {
       hint={r && (
         <div className="chips">
           <span className="hint">Saldo awal {rps(r.start)} · akhir {rps(r.end)}</span>
-          <ExportButton disabled={!r.lines.length} run={() => {
-            const rows: Cell[][] = [["Tanggal", "Keterangan", "Kategori", "Masuk (Rp)", "Keluar (Rp)", "Saldo (Rp)"]];
-            r.lines.forEach((c) => rows.push([c.date, c.desc, c.cat, c.dir === "in" ? Math.round(c.amt) : "", c.dir === "out" ? Math.round(c.amt) : "", Math.round(c.bal)]));
-            downloadCsv(`buku-kas-${month}.csv`, rows);
-          }} />
+          <ExportMenu disabled={!r.lines.length} note={`Periode ${mLabel(month)}`} groups={cashGroups(meta)}
+            onExport={(p) => downloadCsv(`buku-kas-${month}.csv`, cashRows(pickCash(r.lines, p, meta)))} />
         </div>
       )}
     >
@@ -244,13 +244,28 @@ function Purchases({ sub }: { sub: "green" | "pack" }) {
   const type = sub === "green" ? "green_in" : "pack_in";
   const { data, error } = useLoad(() => fetchLedgerEntries({ month, types: [type] }), [month, type]);
   const total = (data || []).reduce((a, e) => a + (Number(e.total) || 0), 0);
+  // Supplier yang muncul di pembelian bulan ini (nama dari master, atau nama saat dicatat); "" = tanpa supplier.
+  const supplierOpts: [string, string][] = [];
+  for (const e of data || []) {
+    const id = typeof e.supplierId === "string" ? e.supplierId : "";
+    if (!supplierOpts.some(([v]) => v === id)) supplierOpts.push([id, master?.suppliers.find((s) => s.id === id)?.name || (typeof e.supplier === "string" && e.supplier) || "Tanpa supplier"]);
+  }
+  supplierOpts.sort((a, b) => a[1].localeCompare(b[1], "id"));
   return (
     <Panel
       title={(sub === "green" ? "Pembelian green bean " : "Pembelian kemasan ") + mLabel(month)}
       hint={data && (
         <div className="chips">
           <span className="hint">Total {rp(total)}</span>
-          <ExportButton disabled={!data.length || !master} run={() => master && downloadCsv(`pembelian-${sub === "green" ? "green-bean" : "kemasan"}-${month}.csv`, purchaseRows(data, master, sub))} />
+          <ExportMenu
+            disabled={!data.length || !master}
+            note={`Periode ${mLabel(month)}`}
+            groups={[{ key: "status", label: "Status bayar", options: PAY_STATUS }, { key: "supplier", label: "Supplier", options: supplierOpts }]}
+            onExport={(p) => master && downloadCsv(
+              `pembelian-${sub === "green" ? "green-bean" : "kemasan"}-${month}.csv`,
+              purchaseRows(data.filter((e) => keep(PAY_STATUS, p.status, payStatus(e)?.label) && keep(supplierOpts, p.supplier, e.supplierId || "")), master, sub),
+            )}
+          />
         </div>
       )}
     >

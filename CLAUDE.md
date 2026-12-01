@@ -149,7 +149,8 @@ frontend/src/
   Data teks lama dipindah oleh migrasi `20261126000000_suppliers` (id = `s_` + slug nama, sama dengan `supplierIdOf`).
 
 - **Export CSV / cetak**: semua lewat `utils/export.ts` (`downloadCsv`, pembuat baris `saleRows`, `purchaseRows`,
-  `productionRows`, `billRows`) dan `components/ExportButton.tsx`. Angka ditulis mentah (tanpa Rp/titik ribuan).
+  `productionRows`, `billRows`, `cashRows`) dan `components/ExportMenu.tsx` (tombol + pilihan centang per grup
+  sebelum unduh; `keep()` menyaring, nilai di luar daftar opsi = data lama selalu ikut). Angka ditulis mentah (tanpa Rp/titik ribuan).
   Data per periode diberi nama `<nama>-YYYY-MM.csv`, posisi saat ini `dated(nama)` → `<nama>-YYYY-MM-DD.csv`.
   Cetak/PDF di Laporan = `window.print()` + `@media print` di `index.css` (`.no-print`, `.print-only`).
   Export riwayat aktivitas hanya untuk admin.

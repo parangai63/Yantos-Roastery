@@ -5,15 +5,15 @@ import { useState, type FormEvent } from "react";
 import { createLedgerEntry, fetchLedgerEntries } from "../api/ledger";
 import { fetchBills, fetchMonthlyReport } from "../api/reports";
 import EntryFeed from "../components/EntryFeed";
-import ExportButton from "../components/ExportButton";
-import { dated, downloadCsv, saleRows } from "../utils/export";
+import ExportMenu from "../components/ExportMenu";
+import { dated, downloadCsv, keep, saleRows } from "../utils/export";
 import { useToast } from "../components/Toast";
 import { Loading, MoneyInput, Panel, Segmented } from "../components/ui";
 import { useAppData } from "../context/AppData";
 import { useLoad } from "../hooks/useLoad";
 import type { LedgerEntry, Product, StockKind } from "../types";
 import { mLabel, nf, pct, rp, today } from "../utils/format";
-import { activeList, namer } from "../utils/ledger";
+import { activeList, namer, payStatus } from "../utils/ledger";
 
 interface SaleLine { productId: string; qty: string; price: number }
 const blankLine = (): SaleLine => ({ productId: "", qty: "1", price: 0 });
@@ -31,16 +31,35 @@ export default function Penjualan() {
         hint={
           <div className="chips">
             <Segmented value={filter} onChange={setFilter} items={[["month", "Periode ini"], ["unpaid", "Belum lunas (semua)"]]} />
-            <ExportButton run={async () => {
-              if (filter === "month") downloadCsv(`penjualan-${month}.csv`, saleRows(await fetchLedgerEntries({ month, types: ["sale"] })));
-              else downloadCsv(dated("penjualan-belum-lunas"), saleRows((await fetchBills()).recv.slice().sort((a, b) => a.date.localeCompare(b.date))));
-            }} />
+            <SaleExport unpaid={filter === "unpaid"} />
           </div>
         }
       >
         {filter === "month" ? <MonthList /> : <UnpaidList />}
       </Panel>
     </div>
+  );
+}
+
+/** Export nota: daftar yang sedang tampil (periode ini / belum lunas), disaring status, kanal & metode bayar. */
+function SaleExport({ unpaid }: { unpaid: boolean }) {
+  const { month, meta } = useAppData();
+  const status: [string, string][] = unpaid ? [["Belum lunas", "Belum lunas"], ["Lewat tempo", "Lewat tempo"]] : [["Lunas", "Lunas"], ["Belum lunas", "Belum lunas"], ["Lewat tempo", "Lewat tempo"]];
+  const channels = (meta?.channels || []).map((c) => [c, c] as [string, string]);
+  const methods = (meta?.methods || []).map((c) => [c, c] as [string, string]);
+  return (
+    <ExportMenu
+      disabled={!meta}
+      note={unpaid ? "Semua penjualan yang belum lunas" : `Periode ${mLabel(month)}`}
+      groups={[{ key: "status", label: "Status bayar", options: status }, { key: "channel", label: "Kanal", options: channels }, { key: "method", label: "Metode bayar", options: methods }]}
+      onExport={async (p) => {
+        const list = unpaid ? (await fetchBills()).recv : await fetchLedgerEntries({ month, types: ["sale"] });
+        const rows = list
+          .filter((e) => keep(status, p.status, payStatus(e)?.label) && keep(channels, p.channel, e.channel) && keep(methods, p.method, e.method))
+          .sort((a, b) => a.date.localeCompare(b.date));
+        downloadCsv(unpaid ? dated("penjualan-belum-lunas") : `penjualan-${month}.csv`, saleRows(rows));
+      }}
+    />
   );
 }
 

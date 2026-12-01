@@ -5,7 +5,7 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { deleteMasterItem, saveConfig, saveMasterItem, setMasterItemActive } from "../api/master";
 import { useToast } from "../components/Toast";
-import ExportButton from "../components/ExportButton";
+import ExportMenu from "../components/ExportMenu";
 import { dated, downloadCsv, type Cell } from "../utils/export";
 import { DeleteButton, ItemSelect, Loading, MoneyInput, Panel, Pill, Segmented } from "../components/ui";
 import { useAppData } from "../context/AppData";
@@ -24,13 +24,17 @@ type Item = GreenBean | Blend | Pack | Supplier | Product;
 const suppliersOf = (m: MasterData, kind: "greenIds" | "packIds", id: string) =>
   m.suppliers.filter((s) => s[kind].includes(id)).map((s) => s.name);
 
-const FILE: Record<Exclude<Sub, "set">, string> = { green: "master-green-bean", blend: "master-blend", pack: "master-kemasan", supplier: "master-supplier", product: "daftar-harga" };
+type ListSub = Exclude<Sub, "set">;
+const LIST_NAME: Record<ListSub, string> = { green: "Green bean", blend: "Blend", pack: "Kemasan", supplier: "Supplier", product: "Daftar harga" };
+const LISTS = Object.entries(LIST_NAME) as [ListSub, string][];
+const FILE: Record<ListSub, string> = { green: "master-green-bean", blend: "master-blend", pack: "master-kemasan", supplier: "master-supplier", product: "daftar-harga" };
 
 /** Semua item satu daftar master (termasuk yang diarsipkan, ditandai di kolom Status) sebagai baris CSV. */
-function masterRows(sub: Exclude<Sub, "set">, m: MasterData, productCost: (p: Product) => number, groups: string[]): Cell[][] {
+function masterRows(sub: Exclude<Sub, "set">, m: MasterData, productCost: (p: Product) => number, groups: string[], states: string[]): Cell[][] {
   const n = namer(m);
   const status = (x: { active: boolean }) => (x.active === false ? "Diarsipkan" : "Aktif");
-  const byName = <T extends { name: string }>(l: T[]) => l.slice().sort((a, b) => (a.name || "").localeCompare(b.name || "", "id"));
+  const ok = (x: { active: boolean }) => states.includes(x.active === false ? "archived" : "active");
+  const byName = <T extends { name: string; active: boolean }>(l: T[]) => l.filter(ok).sort((a, b) => (a.name || "").localeCompare(b.name || "", "id"));
   const names = (ids: string[], f: (id: string) => string) => ids.map(f).sort((a, b) => a.localeCompare(b, "id")).join("; ");
   const r0 = (v: number) => Math.round(v || 0);
   if (sub === "green") return [["Nama", "Kategori", "Harga referensi/kg (Rp)", "Reorder green (kg)", "Reorder roasted (kg)", "Supplier", "Status"],
@@ -42,7 +46,7 @@ function masterRows(sub: Exclude<Sub, "set">, m: MasterData, productCost: (p: Pr
   if (sub === "supplier") return [["Nama", "Telepon", "Alamat", "Catatan", "Green bean", "Kemasan", "Status"],
     ...byName(m.suppliers).map((s) => [s.name, s.phone, s.address, s.note, names(s.greenIds, n.g), names(s.packIds, n.p), status(s)])];
   return [["Grup", "Produk", "Jenis", "Beans", "Ukuran (g)", "Harga jual (Rp)", "HPP (Rp)", "Margin (Rp)", "Kemasan", "Status"],
-    ...m.products.slice().sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group) || a.name.localeCompare(b.name, "id") || a.grams - b.grams).map((p) => {
+    ...m.products.filter(ok).sort((a, b) => groups.indexOf(a.group) - groups.indexOf(b.group) || a.name.localeCompare(b.name, "id") || a.grams - b.grams).map((p) => {
       const cost = productCost(p);
       return [p.group, p.name, p.kind === "blend" ? "Blend" : "Roasted", p.kind === "blend" ? n.b(p.beanId) : n.g(p.beanId), p.grams, r0(p.price), r0(cost), r0(p.price - cost), p.packId ? n.p(p.packId) : "", status(p)];
     })];
@@ -76,7 +80,8 @@ export default function Master() {
         <SubTabs value={sub} onChange={changeSub} />
         <div className="chips">
           <input type="search" className="input max-w-[260px]" placeholder="Cari…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari" />
-          <ExportButton disabled={!list.length} run={() => downloadCsv(dated(FILE[sub]), masterRows(sub, master, productCost, meta?.groups || []))} />
+          <ExportMenu key={sub} disabled={!master} groups={[{ key: "lists", label: "Daftar", options: LISTS, defaults: [sub] }, { key: "states", label: "Status", options: [["active", "Aktif"], ["archived", "Diarsipkan"]] }]}
+            onExport={(p) => downloadCsv(dated(p.lists.length === 1 ? FILE[p.lists[0] as ListSub] : "data-master"), p.lists.flatMap((s, i) => [...(p.lists.length > 1 ? [...(i ? [[]] : []), [LIST_NAME[s as ListSub]]] : []), ...masterRows(s as ListSub, master, productCost, meta?.groups || [], p.states)]))} />
         </div>
       </div>
       <div className="work">

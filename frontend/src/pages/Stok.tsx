@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { createLedgerEntry } from "../api/ledger";
 import { fetchStockReport } from "../api/reports";
 import { useToast } from "../components/Toast";
@@ -6,7 +6,7 @@ import { ItemSelect, Loading, Panel, Segmented, StockStatus } from "../component
 import { useAppData } from "../context/AppData";
 import { useLoad } from "../hooks/useLoad";
 import type { StockKind, StockRow } from "../types";
-import ExportButton from "../components/ExportButton";
+import ExportMenu from "../components/ExportMenu";
 import { dated, downloadCsv, type Cell } from "../utils/export";
 import { nf, num, pct, rp, rps, today } from "../utils/format";
 import { T_LABEL, T_UNIT } from "../utils/ledger";
@@ -67,7 +67,7 @@ export default function Stok() {
         <div className="chips">
           <input type="search" className="input max-w-[260px]" placeholder="Cari nama…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Cari" />
           <Segmented value={filter} onChange={setFilter} items={[["all", "Semua"], ["have", "Ada stok"], ["low", "Perlu restock"]]} />
-          <StockExport onExport={exportCsv} filterNote={[q && `nama "${q}"`, filter !== "all" && (filter === "have" ? "ada stok" : "perlu restock")].filter(Boolean).join(", ")} />
+          <ExportMenu label="Unduh stok (CSV)" groups={[{ key: "kinds", label: "Jenis", options: KINDS.map((k) => [k, T_LABEL[k]]) }]} onExport={(p) => exportCsv(p.kinds as StockKind[])} note={[q && `nama "${q}"`, filter !== "all" && (filter === "have" ? "ada stok" : "perlu restock")].filter(Boolean).join(", ").replace(/^(.)/, "Filter ikut: $1")} />
         </div>
       </div>
       <div className="work">
@@ -109,45 +109,6 @@ export default function Stok() {
           )}
         </Panel>
       </div>
-    </div>
-  );
-}
-
-// Tombol export stok: membuka pilihan jenis (centang) sebelum diunduh. Semua jenis tercentang di awal.
-function StockExport({ onExport, filterNote }: { onExport: (kinds: StockKind[]) => Promise<void>; filterNote: string }) {
-  const [open, setOpen] = useState(false);
-  const [picked, setPicked] = useState<StockKind[]>(KINDS);
-  const box = useRef<HTMLDivElement>(null);
-
-  // Tutup saat klik di luar panel atau tekan Esc.
-  useEffect(() => {
-    if (!open) return;
-    const click = (e: MouseEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("mousedown", click);
-    document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("mousedown", click); document.removeEventListener("keydown", key); };
-  }, [open]);
-
-  const toggle = (k: StockKind) => setPicked((p) => (p.includes(k) ? p.filter((x) => x !== k) : KINDS.filter((x) => x === k || p.includes(x))));
-  const all = picked.length === KINDS.length;
-
-  return (
-    <div className="relative" ref={box}>
-      <button type="button" className="btn btn-ghost btn-sm" aria-expanded={open} onClick={() => setOpen((o) => !o)}>Unduh stok (CSV) ▾</button>
-      {open && (
-        <div className="panel absolute right-0 top-full z-30 mt-1.5 grid w-64 gap-2 !p-3.5" style={{ background: "var(--surface-strong)" }} role="dialog" aria-label="Pilih data stok">
-          <b className="text-sm">Pilih data yang diunduh</b>
-          <label className="check"><input type="checkbox" checked={all} onChange={() => setPicked(all ? [] : KINDS)} /> Semua</label>
-          <div className="grid gap-1.5 border-t pt-2" style={{ borderColor: "var(--glass-border)" }}>
-            {KINDS.map((k) => (
-              <label key={k} className="check"><input type="checkbox" checked={picked.includes(k)} onChange={() => toggle(k)} /> {T_LABEL[k]}</label>
-            ))}
-          </div>
-          {filterNote && <p className="hint">Filter ikut: {filterNote}</p>}
-          <ExportButton label={picked.length ? `Unduh ${picked.length} jenis` : "Pilih minimal satu"} disabled={!picked.length} run={async () => { await onExport(picked); setOpen(false); }} />
-        </div>
-      )}
     </div>
   );
 }
